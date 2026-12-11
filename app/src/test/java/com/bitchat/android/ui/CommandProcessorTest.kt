@@ -288,4 +288,52 @@ class CommandProcessorTest {
     assertTrue(chatState.getMentionSuggestionsValue().isEmpty())
 
   }
+
+  @Test
+  fun `crew command without starred peers says nobody is in range and sends nothing`() {
+    whenever(meshService.myPeerID).thenReturn("peer-id")
+    var publicSends = 0
+
+    commandProcessor.processCommand(
+      command = "/crew meet at the bar",
+      meshService = meshService,
+      myPeerID = "peer-id",
+      onSendMessage = { _, _, _ -> publicSends++ },
+      viewModel = null
+    )
+
+    assertEquals(0, publicSends)
+    assertTrue(chatState.getMessagesValue().last().content.startsWith("no crew in range"))
+  }
+
+  @Test
+  fun `crew command without text shows usage`() {
+    whenever(meshService.myPeerID).thenReturn("peer-id")
+
+    commandProcessor.processCommand(
+      command = "/crew",
+      meshService = meshService,
+      myPeerID = "peer-id",
+      onSendMessage = { _, _, _ -> },
+      viewModel = null
+    )
+
+    assertTrue(chatState.getMessagesValue().last().content.startsWith("usage: /crew"))
+  }
+
+  @Test
+  fun `fest find and spot commands open festival screens`() {
+    commandProcessor.processCommand("/fest", meshService, "peer-id", { _, _, _ -> }, null)
+    assertEquals(com.bitchat.android.festival.FestivalKit.Overlay.PANEL, com.bitchat.android.festival.FestivalKit.overlay.value)
+
+    commandProcessor.processCommand("/find", meshService, "peer-id", { _, _, _ -> }, null)
+    assertEquals(com.bitchat.android.festival.FestivalKit.Overlay.FINDER, com.bitchat.android.festival.FestivalKit.overlay.value)
+
+    commandProcessor.processCommand("/spot CHAMP", meshService, "peer-id", { _, _, _ -> }, null)
+    assertEquals(com.bitchat.android.festival.FestivalKit.Overlay.BEACON, com.bitchat.android.festival.FestivalKit.overlay.value)
+    assertEquals("CHAMP", com.bitchat.android.festival.FestivalKit.beaconText)
+
+    com.bitchat.android.festival.FestivalKit.dismiss()
+    com.bitchat.android.festival.FestivalKit.beaconText = ""
+  }
 }

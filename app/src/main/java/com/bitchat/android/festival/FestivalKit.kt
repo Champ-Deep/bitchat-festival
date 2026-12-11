@@ -107,8 +107,15 @@ object FestivalKit {
         }
     }
 
-    /** Refresh the cached fix so incoming pins can show distance. */
-    fun refreshLocationQuietly() = withLocation { }
+    @Volatile private var lastQuietRefreshMs = 0L
+
+    /** Refresh the cached fix so incoming pins can show distance. At most every 30 s. */
+    fun refreshLocationQuietly() {
+        val now = System.currentTimeMillis()
+        if (now - lastQuietRefreshMs < 30_000L) return
+        lastQuietRefreshMs = now
+        withLocation { }
+    }
 
     private fun Location.toGeoPoint(): GeoPoint? = try {
         GeoPoint(
