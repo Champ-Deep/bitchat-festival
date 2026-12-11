@@ -23,11 +23,18 @@ class CommandProcessor(
         CommandSuggestion("/block", emptyList(), "[nickname]", "block or list blocked peers"),
         CommandSuggestion("/channels", emptyList(), null, "show all discovered channels"),
         CommandSuggestion("/clear", emptyList(), null, "clear chat messages"),
+        CommandSuggestion("/crew", emptyList(), "<message>", "message everyone you starred"),
+        CommandSuggestion("/fest", emptyList(), null, "open the festival kit"),
+        CommandSuggestion("/find", emptyList(), null, "hot or cold finder for nearby friends"),
         CommandSuggestion("/hug", emptyList(), "<nickname>", "send someone a warm hug"),
         CommandSuggestion("/j", listOf("/join"), "<channel>", "join or create a channel"),
         CommandSuggestion("/m", listOf("/msg"), "<nickname> [message]", "send private message"),
+        CommandSuggestion("/meet", emptyList(), "<place or here>", "send your crew a meet pin"),
         CommandSuggestion("/pay", emptyList(), "<token> [public]", "send a Cashu ecash token"),
+        CommandSuggestion("/pin", emptyList(), "<place or here>", "drop a meet pin for everyone nearby"),
         CommandSuggestion("/slap", emptyList(), "<nickname>", "slap someone with a trout"),
+        CommandSuggestion("/sos", emptyList(), "[note]", "tell your crew you are lost, with location"),
+        CommandSuggestion("/spot", emptyList(), "[text]", "full screen colour so friends can spot you"),
         CommandSuggestion("/unblock", emptyList(), "<nickname>", "unblock a peer"),
         CommandSuggestion("/w", emptyList(), null, "see who's online")
     )
@@ -51,6 +58,16 @@ class CommandProcessor(
             "/hug" -> handleActionCommand(parts, "gives", "a warm hug 🫂", meshService, myPeerID, onSendMessage, viewModel)
             "/slap" -> handleActionCommand(parts, "slaps", "around a bit with a large trout 🐟", meshService, myPeerID, onSendMessage, viewModel)
             "/channels" -> handleChannelsCommand()
+            "/fest", "/festival" -> com.bitchat.android.festival.FestivalKit.show(com.bitchat.android.festival.FestivalKit.Overlay.PANEL)
+            "/find" -> com.bitchat.android.festival.FestivalKit.show(com.bitchat.android.festival.FestivalKit.Overlay.FINDER)
+            "/spot", "/beacon" -> {
+                com.bitchat.android.festival.FestivalKit.beaconText = parts.drop(1).joinToString(" ").trim()
+                com.bitchat.android.festival.FestivalKit.show(com.bitchat.android.festival.FestivalKit.Overlay.BEACON)
+            }
+            "/crew" -> handleCrewCommand(command.substringAfter(" ", "").trim(), meshService, viewModel)
+            "/meet" -> handleFestivalPinCommand(command.substringAfter(" ", "").trim(), toEveryone = false, meshService, myPeerID, onSendMessage, viewModel)
+            "/pin" -> handleFestivalPinCommand(command.substringAfter(" ", "").trim(), toEveryone = true, meshService, myPeerID, onSendMessage, viewModel)
+            "/sos" -> handleSosCommand(command.substringAfter(" ", "").trim(), meshService, viewModel)
             else -> handleUnknownCommand(cmd)
         }
         
@@ -612,6 +629,122 @@ class CommandProcessor(
         return "$textBeforeAt@$nickname "
     }
     
+    // MARK: - Festival kit
+    //
+    // Every festival command sends ordinary bitchat text (public mesh message or Noise
+    // private message), so iPhone bitchat and stock Android show and relay it unchanged.
+
+    private fun crewPeerIDs(meshService: MeshService, viewModel: ChatViewModel?): List<String> {
+        val connected = state.getConnectedPeersValue()
+        val byFingerprint = com.bitchat.android.festival.Crew.reachable(
+            connectedPeers = connected,
+            peerFingerprints = state.getPeerFingerprintsValue(),
+            favoriteFingerprints = state.getFavoritePeersValue(),
+            myPeerID = meshService.myPeerID
+        )
+        val byViewModel = if (viewModel == null) emptyList() else connected.filter { peerID ->
+            peerID != meshService.myPeerID && runCatching { viewModel.isFavorite(peerID) }.getOrDefault(false)
+        }
+        return (byFingerprint + byViewModel).distinct()
+    }
+
+    /** Sends [content] to every starred peer in range as a private message. Returns names reached. */
+    private fun sendToCrew(content: String, meshService: MeshService, viewModel: ChatViewModel?): List<String> {
+        val crew = crewPeerIDs(meshService, viewModel)
+        crew.forEach { peerID ->
+            sendPrivateMessage(
+                content,
+                peerID,
+                getPeerNickname(peerID, meshService),
+                state.getNicknameValue(),
+                meshService.myPeerID,
+                meshService,
+                viewModel
+            )
+        }
+        return crew.map { getPeerNickname(it, meshService) }
+    }
+
+    private fun reportCrewSend(what: String, names: List<String>) {
+        val text = if (names.isEmpty()) {
+            "no crew in range. star friends in the people list to add them to your crew, or use /pin to tell everyone nearby."
+        } else {
+            "$what sent to ${names.size} crew: ${names.joinToString(", ")}"
+        }
+        addSystemMessage(text)
+    }
+
+    private fun handleCrewCommand(text: String, meshService: MeshService, viewModel: ChatViewModel?) {
+        if (text.isBlank()) {
+            addSystemMessage("usage: /crew <message>. crew = people you starred.")
+            return
+        }
+        reportCrewSend("message", sendToCrew(text, meshService, viewModel))
+    }
+
+    private fun handleFestivalPinCommand(
+        placeArg: String,
+        toEveryone: Boolean,
+        meshService: MeshService,
+        myPeerID: String,
+        onSendMessage: (String, List<String>, String?) -> Unit,
+        viewModel: ChatViewModel?
+    ) {
+        val place = when {
+            placeArg.isBlank() || placeArg.equals("here", ignoreCase = true) -> "right where I am"
+            else -> placeArg
+        }
+        com.bitchat.android.festival.FestivalKit.withLocation { point ->
+            val line = com.bitchat.android.festival.FestivalText.meet(place, point)
+            if (toEveryone) {
+                sendPublicFestivalLine(line, myPeerID, onSendMessage)
+            } else {
+                reportCrewSend("meet pin", sendToCrew(line, meshService, viewModel))
+            }
+            if (point == null) {
+                addSystemMessage("pin sent without GPS. turn on location in the festival kit to add it.")
+            }
+        }
+    }
+
+    private fun handleSosCommand(note: String, meshService: MeshService, viewModel: ChatViewModel?) {
+        com.bitchat.android.festival.FestivalKit.withLocation { point ->
+            val line = com.bitchat.android.festival.FestivalText.sos(note, point)
+            reportCrewSend("SOS", sendToCrew(line, meshService, viewModel))
+        }
+    }
+
+    /** Public mesh send with local echo, same path as /hug and /slap use. */
+    private fun sendPublicFestivalLine(
+        line: String,
+        myPeerID: String,
+        onSendMessage: (String, List<String>, String?) -> Unit
+    ) {
+        val isInLocationChannel = state.selectedLocationChannel.value is com.bitchat.android.geohash.ChannelID.Location
+        if (isInLocationChannel) {
+            // A location channel posts to internet relays; never put GPS there by accident.
+            addSystemMessage("pins only go out over the Bluetooth mesh. switch to #mesh and try again.")
+            return
+        }
+        val channel = state.getCurrentChannelValue()
+        if (channel != null && channelManager.refuseSendIfPasswordProtected(channel)) return
+        val message = BitchatMessage(
+            sender = state.getNicknameValue() ?: myPeerID,
+            content = line,
+            timestamp = Date(),
+            isRelay = false,
+            senderPeerID = myPeerID,
+            channel = channel
+        )
+        if (channel != null) {
+            channelManager.addChannelMessage(channel, message, myPeerID)
+            onSendMessage(line, emptyList(), channel)
+        } else {
+            messageManager.addMessage(message)
+            onSendMessage(line, emptyList(), null)
+        }
+    }
+
     // MARK: - Utility Functions
     
     private fun getPeerIDForNickname(nickname: String, meshService: MeshService): String? {

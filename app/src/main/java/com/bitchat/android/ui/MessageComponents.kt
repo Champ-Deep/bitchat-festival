@@ -497,6 +497,9 @@ fun MessageItem(
             }
         }
 
+        // Festival kit: distance and direction under meet pins and SOS lines.
+        com.bitchat.android.festival.FestivalMessageHint(message.content)
+
         // Bubble mode: text and media bubbles carry the marker inline, trailing the timestamp.
         // File rows have no bubble shell, so their marker stays beneath the end-aligned row.
         if (bubbles && message.type == BitchatMessageType.File &&

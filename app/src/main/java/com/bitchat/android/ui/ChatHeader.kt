@@ -791,6 +791,22 @@ private fun MainHeader(
                     }
                 }
 
+                HeaderIconButton(
+                    onClick = {
+                        com.bitchat.android.festival.FestivalKit.show(
+                            com.bitchat.android.festival.FestivalKit.Overlay.PANEL
+                        )
+                    },
+                    contentDescription = "festival kit"
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MusicNote,
+                        contentDescription = "festival kit",
+                        modifier = Modifier.size(HeaderIconSize),
+                        tint = palette.accentOrange
+                    )
+                }
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(0.dp)

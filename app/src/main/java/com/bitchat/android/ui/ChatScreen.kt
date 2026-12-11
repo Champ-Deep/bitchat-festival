@@ -966,6 +966,9 @@ private fun ChatDialogs(
         )
     }
 
+    // Festival kit screens (panel, hot or cold finder, spot-me beacon)
+    com.bitchat.android.festival.FestivalOverlayHost(viewModel)
+
     if (privateChatSheetPeer != null) {
         PrivateChatSheet(
             isPresented = true,

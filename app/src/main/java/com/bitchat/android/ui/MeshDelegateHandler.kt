@@ -70,6 +70,9 @@ class MeshDelegateHandler(
             // Trigger haptic feedback
             onHapticFeedback()
 
+            // Festival kit: strong buzz for SOS lines (plain text, same on iPhone).
+            com.bitchat.android.festival.FestivalKit.onIncomingMessage(message, state.getNicknameValue())
+
             if (message.isPrivate) {
                 if (message.sender == "system") {
                     // System notices (e.g. "x favorited you"): no unread badge, read receipt or push

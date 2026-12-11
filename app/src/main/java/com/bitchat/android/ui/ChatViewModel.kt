@@ -427,6 +427,8 @@ class ChatViewModel(
     }
 
     init {
+        // Festival kit: location for meet pins and the SOS buzz. Never throws.
+        runCatching { com.bitchat.android.festival.FestivalKit.init(getApplication()) }
         observeConversationPresenceWithDisconnectGrace()
         // Note: Mesh service delegate is now set by MainActivity
         loadAndInitialize()
