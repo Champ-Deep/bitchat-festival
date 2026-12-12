@@ -1,0 +1,74 @@
+name: Festival APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        required: true
+        default: festival-v1
+
+permissions:
+  contents: write
+
+env:
+  SETUP_JAVA_VERSION: 21.0.11+10.0.LTS
+
+jobs:
+  festival-apk:
+    name: Build festival APK and draft release
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up pinned JDK
+        uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95 # v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.SETUP_JAVA_VERSION }}
+
+      - name: Set up and validate Gradle
+        uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6.2.0
+
+      - name: Festival kit unit tests
+        run: ./gradlew testDebugUnitTest --tests 'com.bitchat.android.festival.*' --tests 'com.bitchat.android.ui.CommandProcessorTest'
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug
+
+      - name: Name and checksum APKs
+        run: |
+          mkdir -p out
+          for f in app/build/outputs/apk/debug/*.apk; do
+            base=$(basename "$f" .apk)
+            cp "$f" "out/bitchat-festival-${base#app-}.apk"
+          done
+          (cd out && sha256sum *.apk > SHA256SUMS.txt)
+          ls -la out
+          {
+            echo "### Festival APKs"
+            echo '```'
+            ls -la out
+            cat out/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          cat > notes.md <<'NOTES'
+          Festival build of bitchat-android for the Fred again.. shows at NICE Grounds, Bengaluru.
+
+          Which file: most phones want **bitchat-festival-arm64-v8a-debug.apk**. If that will not install, use **bitchat-festival-universal-debug.apk**.
+
+          Before installing, uninstall the regular bitchat app. If Play Protect warns, tap More details, then Install anyway.
+
+          iPhone friends: install bitchat mesh from the App Store. It talks to this build.
+
+          Debug-signed build, not from the Play Store. Source: this repository, GPL v3, based on permissionlesstech/bitchat-android. See docs/FESTIVAL_KIT.md.
+          NOTES
+          gh release create "$TAG" out/* --draft --target "$GITHUB_SHA" \
+            --title "Festival build ($TAG)" --notes-file notes.md
